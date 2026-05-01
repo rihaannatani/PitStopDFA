@@ -1,0 +1,1962 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>F1 Pit Stop Strategy - Extended DFA Simulator</title>
+  <style>
+    :root {
+      --bg: #0d0d0d;
+      --panel: #141414;
+      --panel-2: #101010;
+      --border: #2a2a2a;
+      --text: #ffffff;
+      --muted: #888888;
+      --accent: #e10600;
+      --green: #00d26a;
+      --amber: #ffbf00;
+      --terminal: #00ff00;
+      --track: #2d2d2d;
+      --track-line: #f2f2f2;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Arial, Helvetica, sans-serif;
+    }
+
+    .app {
+      width: min(980px, calc(100vw - 28px));
+      margin: 0 auto;
+      padding: 18px 0 34px;
+    }
+
+    .title-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      border: 1px solid var(--border);
+      background: #080808;
+    }
+
+    h1 {
+      margin: 0;
+      color: var(--text);
+      font-size: clamp(1.2rem, 2.7vw, 2rem);
+      font-weight: 900;
+      letter-spacing: 0;
+      text-transform: uppercase;
+    }
+
+    .lap-ticker {
+      padding: 8px 12px;
+      border: 1px solid var(--accent);
+      color: var(--text);
+      font-family: Consolas, "Courier New", monospace;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    .stack {
+      display: grid;
+      gap: 14px;
+      margin-top: 14px;
+    }
+
+    .canvas-panel,
+    .panel,
+    .summary {
+      border: 1px solid var(--border);
+      background: var(--panel);
+    }
+
+    .canvas-panel {
+      position: relative;
+      overflow-x: auto;
+      padding: 10px;
+    }
+
+    .canvas-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+
+    .canvas-heading h2 {
+      margin: 0;
+      color: var(--accent);
+      font-size: 0.95rem;
+      letter-spacing: 0;
+      text-transform: uppercase;
+    }
+
+    .dfa-panel.expanded {
+      position: fixed;
+      inset: 18px;
+      z-index: 50;
+      display: grid;
+      align-content: start;
+      overflow: auto;
+      padding: 16px;
+      background: #050505;
+      box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.82);
+    }
+
+    .dfa-panel.expanded #dfaCanvas {
+      width: 1500px;
+      height: 650px;
+      max-width: none;
+    }
+
+    canvas {
+      display: block;
+      background: #070707;
+    }
+
+    #trackCanvas {
+      width: 900px;
+      height: 400px;
+    }
+
+    #dfaCanvas {
+      width: 900px;
+      height: 220px;
+    }
+
+    .dashboard {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(300px, 0.85fr);
+      gap: 14px;
+    }
+
+    .panel {
+      padding: 14px;
+    }
+
+    .panel h2,
+    .summary h2 {
+      margin: 0 0 12px;
+      color: var(--accent);
+      font-size: 1rem;
+      letter-spacing: 0;
+      text-transform: uppercase;
+    }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .metric-card {
+      min-height: 84px;
+      padding: 10px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+    }
+
+    .label {
+      margin-bottom: 8px;
+      color: var(--muted);
+      font-size: 0.73rem;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .value {
+      color: var(--text);
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 1rem;
+      font-weight: 800;
+    }
+
+    .bar {
+      height: 8px;
+      margin-top: 8px;
+      overflow: hidden;
+      border: 1px solid #333;
+      background: #070707;
+    }
+
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 160ms ease;
+    }
+
+    .button-section {
+      display: grid;
+      gap: 12px;
+    }
+
+    .button-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .button-group:last-of-type {
+      border-bottom: 0;
+    }
+
+    .group-title {
+      flex: 1 0 100%;
+      color: var(--muted);
+      font-size: 0.72rem;
+      font-weight: 800;
+      text-transform: uppercase;
+    }
+
+    button {
+      min-height: 36px;
+      padding: 0 10px;
+      border: 1px solid #3b3b3b;
+      border-radius: 4px;
+      background: #181818;
+      color: var(--text);
+      font-family: Consolas, "Courier New", monospace;
+      font-weight: 800;
+      cursor: pointer;
+      transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+
+    button:hover:not(:disabled),
+    button:focus-visible:not(:disabled) {
+      border-color: var(--accent);
+      outline: 2px solid rgba(225, 6, 0, 0.3);
+      outline-offset: 2px;
+    }
+
+    button.active {
+      border-color: var(--accent);
+      background: var(--accent);
+    }
+
+    button:disabled {
+      color: #5f5f5f;
+      cursor: not-allowed;
+      opacity: 0.55;
+    }
+
+    .reset {
+      border-color: var(--accent);
+    }
+
+    .log {
+      height: 128px;
+      overflow-y: auto;
+      padding: 10px;
+      border: 1px solid #252525;
+      background: #000;
+      color: var(--terminal);
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 11px;
+      line-height: 1.45;
+    }
+
+    .log-line.invalid {
+      color: #ff4b4b;
+    }
+
+    .pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .pill,
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      min-height: 22px;
+      padding: 2px 7px;
+      border: 1px solid #444;
+      border-radius: 999px;
+      color: var(--text);
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 0.78rem;
+      font-weight: 800;
+    }
+
+    .badge.dry {
+      background: #343434;
+    }
+
+    .badge.damp {
+      background: #1e5f39;
+    }
+
+    .badge.wet {
+      background: #123f8c;
+    }
+
+    .stint-chart {
+      display: flex;
+      min-height: 48px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #070707;
+    }
+
+    .stint {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 42px;
+      padding: 0 6px;
+      border-right: 1px solid rgba(0, 0, 0, 0.45);
+      color: #000;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 0.72rem;
+      font-weight: 900;
+      text-align: center;
+    }
+
+    .timeline {
+      display: grid;
+      gap: 10px;
+    }
+
+    .timeline-track {
+      display: grid;
+      grid-template-columns: repeat(58, minmax(8px, 1fr));
+      min-height: 50px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #070707;
+    }
+
+    .timeline-lap {
+      position: relative;
+      min-height: 50px;
+      border-right: 1px solid rgba(255, 255, 255, 0.06);
+      background: #171717;
+    }
+
+    .timeline-lap.current {
+      box-shadow: inset 0 0 0 2px var(--accent);
+    }
+
+    .timeline-lap.dry {
+      background: #202020;
+    }
+
+    .timeline-lap.damp {
+      background: #15351f;
+    }
+
+    .timeline-lap.wet {
+      background: #102d5c;
+    }
+
+    .timeline-marker {
+      position: absolute;
+      left: 50%;
+      bottom: 5px;
+      width: 9px;
+      height: 9px;
+      border: 1px solid #000;
+      border-radius: 50%;
+      transform: translateX(-50%);
+    }
+
+    .timeline-labels {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      color: var(--muted);
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 0.78rem;
+    }
+
+    .forecast-grid,
+    .score-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .forecast-card,
+    .score-card {
+      min-height: 86px;
+      padding: 10px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+    }
+
+    .forecast-card.active {
+      border-color: var(--accent);
+      box-shadow: inset 0 0 0 1px rgba(225, 6, 0, 0.45);
+    }
+
+    .forecast-strip {
+      height: 8px;
+      margin-top: 8px;
+    }
+
+    .score-value {
+      color: var(--text);
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 1.25rem;
+      font-weight: 900;
+    }
+
+    .score-note {
+      margin-top: 6px;
+      color: var(--muted);
+      font-size: 0.78rem;
+      line-height: 1.35;
+    }
+
+    .analysis-row {
+      display: grid;
+      grid-template-columns: 440px minmax(0, 1fr);
+      gap: 14px;
+    }
+
+    #wearCanvas {
+      width: 440px;
+      height: 160px;
+      border: 1px solid var(--border);
+      background: #070707;
+    }
+
+    .advisor-list {
+      display: grid;
+      gap: 9px;
+      margin: 0;
+    }
+
+    .advisor-item {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .advisor-item strong {
+      color: var(--text);
+      font-family: Consolas, "Courier New", monospace;
+    }
+
+    .alerts {
+      display: grid;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .alert {
+      padding: 9px 10px;
+      border: 1px solid var(--accent);
+      background: rgba(225, 6, 0, 0.08);
+      color: var(--text);
+      font-weight: 800;
+    }
+
+    .summary {
+      padding: 14px;
+    }
+
+    .summary button {
+      margin-bottom: 12px;
+    }
+
+    .formal {
+      display: none;
+      gap: 14px;
+    }
+
+    .formal.open {
+      display: grid;
+    }
+
+    .definition {
+      padding: 12px;
+      border: 1px solid var(--border);
+      background: #0b0b0b;
+      color: var(--text);
+      font-family: Consolas, "Courier New", monospace;
+      line-height: 1.5;
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.86rem;
+    }
+
+    th,
+    td {
+      padding: 8px;
+      border: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      color: var(--accent);
+      background: #0b0b0b;
+      text-transform: uppercase;
+    }
+
+    @media (max-width: 860px) {
+      .dashboard,
+      .analysis-row {
+        grid-template-columns: 1fr;
+      }
+
+      .metrics,
+      .forecast-grid,
+      .score-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .dfa-panel.expanded {
+        inset: 8px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header class="title-bar">
+      <h1>F1 Pit Stop Strategy - Extended DFA Simulator</h1>
+      <div class="lap-ticker" id="lapTicker">Lap 0 / 58</div>
+    </header>
+
+    <div class="stack">
+      <section class="canvas-panel" aria-label="Oval track simulator">
+        <canvas id="trackCanvas" width="900" height="400"></canvas>
+      </section>
+
+      <section class="canvas-panel dfa-panel" id="dfaPanel" aria-label="DFA state diagram">
+        <div class="canvas-heading">
+          <h2>DFA Diagram</h2>
+          <button type="button" id="dfaZoomToggle" aria-expanded="false">Enlarge diagram</button>
+        </div>
+        <canvas id="dfaCanvas" width="900" height="220"></canvas>
+      </section>
+
+      <section class="dashboard">
+        <div class="panel">
+          <h2>Live Telemetry</h2>
+          <div class="metrics" id="metrics"></div>
+        </div>
+
+        <div class="panel">
+          <h2>Race Controls</h2>
+          <div class="button-section">
+            <div class="button-group">
+              <div class="group-title">Race events</div>
+              <button type="button" data-input="lap">Lap +1</button>
+              <button type="button" data-input="p">Pit Call</button>
+              <button type="button" data-input="sc">Safety Car</button>
+              <button type="button" data-input="resume">Resume SC</button>
+              <button type="button" data-input="f">Finish</button>
+              <button type="button" data-input="r">Retire</button>
+            </div>
+            <div class="button-group">
+              <div class="group-title">Pit actions</div>
+              <button type="button" data-input="e">Enter Pit</button>
+              <button type="button" data-input="cs">Soft</button>
+              <button type="button" data-input="cm">Medium</button>
+              <button type="button" data-input="ch">Hard</button>
+              <button type="button" data-input="ci">Intermediate</button>
+              <button type="button" data-input="cw">Wet</button>
+              <button type="button" data-input="fu">Top Up Fuel</button>
+              <button type="button" data-input="done">Done</button>
+              <button type="button" data-input="ok">OK</button>
+              <button type="button" data-input="fail">Fail</button>
+              <button type="button" data-input="x">Exit Pit</button>
+            </div>
+            <div class="button-group">
+              <div class="group-title">Track conditions</div>
+              <button type="button" data-condition="dry">Dry</button>
+              <button type="button" data-condition="damp">Damp</button>
+              <button type="button" data-condition="wet">Wet</button>
+              <button type="button" id="autoWeatherToggle">Auto Forecast</button>
+              <button type="button" class="reset" id="resetRace">Reset Race</button>
+            </div>
+            <div class="log" id="transitionLog" aria-live="polite"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Compound Strategy</h2>
+        <div class="stint-chart" id="stintChart"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Race Timeline</h2>
+        <div class="timeline">
+          <div class="timeline-track" id="lapTimeline"></div>
+          <div class="timeline-labels" id="timelineLabels"></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Weather Forecast</h2>
+        <div class="forecast-grid" id="weatherForecast"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Strategy Score</h2>
+        <div class="score-grid" id="strategyScore"></div>
+      </section>
+
+      <section class="analysis-row">
+        <div class="panel">
+          <h2>Tire Wear Curve</h2>
+          <canvas id="wearCanvas" width="440" height="160"></canvas>
+        </div>
+
+        <div class="panel">
+          <h2>Strategy Advisor</h2>
+          <div class="advisor-list" id="advisor"></div>
+          <div class="alerts" id="alerts"></div>
+        </div>
+      </section>
+
+      <section class="summary">
+        <h2>Academic Summary</h2>
+        <button type="button" id="formalToggle">Show formal definition</button>
+        <div class="formal" id="formalSection">
+          <div class="definition">
+            M = (Q, Σ, δ, q₀, F, T, τ, ω)<br>
+            Q = {Racing, PitEntry, PitStop, TireChange, Fueling, QualityCheck, Exit, Finished, SafetyCar, Retired}<br>
+            Σ = {p, e, cs, cm, ch, ci, cw, fu, done, ok, fail, x, f, lap, sc, resume, r}<br>
+            T = {Soft, Medium, Hard, Intermediate, Wet} × {wear ∈ [0,100]} × {lapsOnTire ∈ ℕ}<br>
+            q₀ = (Racing, Soft, 0, 0)<br>
+            F = {Finished}<br>
+            Trap = {Retired}<br>
+            δ: Q × Σ × T → Q (partial function, invalid transitions are rejected)<br>
+            τ: Q × T → T (tire state update function)<br>
+            ω: Q × T → Output (Mealy output function)<br><br>
+            Accept condition: w ∈ L(M) ⇔ δ*(q₀, w) ∈ F ∧ |compoundsUsed| ≥ 2
+          </div>
+          <div id="transitionTable"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const F1DFAEngine = (() => {
+      const STATES = Object.freeze({
+        Racing: "Racing",
+        PitEntry: "PitEntry",
+        PitStop: "PitStop",
+        TireChange: "TireChange",
+        Fueling: "Fueling",
+        QualityCheck: "QualityCheck",
+        Exit: "Exit",
+        Finished: "Finished",
+        SafetyCar: "SafetyCar",
+        Retired: "Retired"
+      });
+
+      const TIRE_COMPOUNDS = Object.freeze(["Soft", "Medium", "Hard", "Intermediate", "Wet"]);
+
+      const TIRE_DATA = Object.freeze({
+        Soft: { wearPerLap: 5, maxSafeLaps: 20, cliffAt: 75, baseDelta: -200, color: "#e10600" },
+        Medium: { wearPerLap: 3, maxSafeLaps: 35, cliffAt: 85, baseDelta: -100, color: "#ffd700" },
+        Hard: { wearPerLap: 2, maxSafeLaps: 50, cliffAt: 92, baseDelta: -50, color: "#ffffff" },
+        Intermediate: { wearPerLap: 4, maxSafeLaps: 25, cliffAt: 70, baseDelta: 0, color: "#39b54a" },
+        Wet: { wearPerLap: 3.5, maxSafeLaps: 30, cliffAt: 68, baseDelta: 0, color: "#0067ff" }
+      });
+
+      const TRANSITION_ROWS = Object.freeze([
+        ["Racing", "lap", "Racing", "Increment lap, tire age, wear, and lap delta"],
+        ["Racing", "p", "PitEntry", "currentLap >= 5"],
+        ["Racing", "sc", "SafetyCar", "Set safetyCar = true and freeze lapDelta"],
+        ["Racing", "f", "Finished or Retired", "Finish accepts only at totalLaps with 2 dry compounds"],
+        ["Racing", "r", "Retired", "Driver retires"],
+        ["PitEntry", "e", "PitStop", "Pit lane entry complete"],
+        ["PitStop", "cs", "TireChange", "newTire = Soft"],
+        ["PitStop", "cm", "TireChange", "newTire = Medium"],
+        ["PitStop", "ch", "TireChange", "newTire = Hard"],
+        ["PitStop", "ci", "TireChange", "trackCondition != dry"],
+        ["PitStop", "cw", "TireChange", "trackCondition == wet"],
+        ["PitStop", "fu", "Fueling", "Add fuel after done"],
+        ["TireChange", "done", "QualityCheck", "Reset wear, reset tire age, add compound"],
+        ["Fueling", "done", "QualityCheck", "fuelLoad += 20, capped at 100"],
+        ["QualityCheck", "ok", "Exit", "Service accepted"],
+        ["QualityCheck", "fail", "PitStop", "Mechanic error"],
+        ["Exit", "x", "Racing", "Pit exit complete"],
+        ["SafetyCar", "p", "PitEntry", "Reduced pit cost window"],
+        ["SafetyCar", "resume", "Racing", "Set safetyCar = false"]
+      ]);
+
+      function initialState() {
+        return {
+          primaryState: STATES.Racing,
+          tireCompound: "Soft",
+          tireWear: 0,
+          lapsOnTire: 0,
+          currentLap: 0,
+          totalLaps: 58,
+          fuelLoad: 100,
+          lapDelta: -200,
+          compoundsUsed: new Set(["Soft"]),
+          trackCondition: "dry",
+          safetyCar: false,
+          warnings: [],
+          blistering: false,
+          pendingTire: null,
+          lastPitCostMs: 0
+        };
+      }
+
+      function cloneState(state) {
+        return {
+          ...state,
+          compoundsUsed: new Set(state.compoundsUsed),
+          warnings: [...(state.warnings || [])]
+        };
+      }
+
+      function calculateLapDelta(compound, tireWear) {
+        const data = TIRE_DATA[compound];
+        let delta = data.baseDelta;
+
+        if (tireWear >= data.cliffAt) {
+          delta += (tireWear - data.cliffAt) * 30;
+        }
+
+        if (tireWear >= 95) {
+          delta += 500;
+        }
+
+        return Math.round(delta);
+      }
+
+      function applyLap(state) {
+        const next = cloneState(state);
+        const tire = TIRE_DATA[next.tireCompound];
+
+        next.currentLap = Math.min(next.totalLaps, next.currentLap + 1);
+        next.lapsOnTire += 1;
+        next.tireWear = Math.min(100, next.tireWear + tire.wearPerLap);
+        next.lapDelta = calculateLapDelta(next.tireCompound, next.tireWear);
+        next.blistering = next.tireWear >= 95;
+
+        if (next.blistering) {
+          next.warnings.push("Blister warning");
+        }
+
+        if ((next.tireCompound === "Intermediate" || next.tireCompound === "Wet") && next.trackCondition === "dry") {
+          next.warnings.push("Forced tire change required: wet-weather compound on dry track");
+        }
+
+        return next;
+      }
+
+      function reject(reason) {
+        return { valid: false, reason };
+      }
+
+      function accept(state, warning = null, meta = {}) {
+        const warnings = warning ? [...state.warnings, warning] : state.warnings;
+        return { valid: true, state: { ...state, warnings }, warning, meta };
+      }
+
+      function dryCompoundsUsed(compoundsUsed) {
+        return ["Soft", "Medium", "Hard"].filter((compound) => compoundsUsed.has(compound)).length;
+      }
+
+      function transition(primaryState, tireState, input, variables = {}) {
+        const state = {
+          ...initialState(),
+          ...variables,
+          primaryState,
+          tireCompound: tireState,
+          compoundsUsed: variables.compoundsUsed instanceof Set ? new Set(variables.compoundsUsed) : new Set(variables.compoundsUsed || [tireState]),
+          warnings: []
+        };
+
+        if ((tireState === "Intermediate" || tireState === "Wet") && state.trackCondition === "dry" && input === "lap") {
+          return reject("Wrong compound for dry track");
+        }
+
+        switch (primaryState) {
+          case STATES.Racing:
+            if (input === "lap") {
+              return accept(applyLap(state));
+            }
+            if (input === "p") {
+              if (state.currentLap < 5) {
+                return reject("Too early to pit");
+              }
+              return accept({ ...state, primaryState: STATES.PitEntry });
+            }
+            if (input === "sc") {
+              return accept({ ...state, primaryState: STATES.SafetyCar, safetyCar: true });
+            }
+            if (input === "f") {
+              if (state.currentLap < state.totalLaps) {
+                return reject("Race distance not complete");
+              }
+              if (state.trackCondition === "dry" && dryCompoundsUsed(state.compoundsUsed) < 2) {
+                return reject("F1 compound rule: must use 2 dry compounds");
+              }
+              return accept({ ...state, primaryState: STATES.Finished });
+            }
+            if (input === "r") {
+              return accept({ ...state, primaryState: STATES.Retired });
+            }
+            break;
+
+          case STATES.PitEntry:
+            if (input === "e") {
+              return accept({ ...state, primaryState: STATES.PitStop });
+            }
+            break;
+
+          case STATES.PitStop: {
+            const tireInput = { cs: "Soft", cm: "Medium", ch: "Hard", ci: "Intermediate", cw: "Wet" };
+            if (input in tireInput) {
+              const newTire = tireInput[input];
+              if ((newTire === "Intermediate" || newTire === "Wet") && state.trackCondition === "dry") {
+                return reject("Wrong compound for dry track");
+              }
+              if (newTire === "Wet" && state.trackCondition !== "wet") {
+                return reject("Wet tires require wet track");
+              }
+              const warning = newTire === state.tireCompound ? "Same compound as current" : null;
+              return accept({ ...state, primaryState: STATES.TireChange, pendingTire: newTire }, warning, { newTire });
+            }
+            if (input === "fu") {
+              return accept({ ...state, primaryState: STATES.Fueling });
+            }
+            break;
+          }
+
+          case STATES.TireChange:
+            if (input === "done") {
+              const compound = state.pendingTire || tireState;
+              const nextUsed = new Set(state.compoundsUsed);
+              nextUsed.add(compound);
+              return accept({
+                ...state,
+                primaryState: STATES.QualityCheck,
+                tireCompound: compound,
+                tireWear: 0,
+                lapsOnTire: 0,
+                lapDelta: calculateLapDelta(compound, 0),
+                compoundsUsed: nextUsed,
+                blistering: false,
+                pendingTire: null
+              });
+            }
+            break;
+
+          case STATES.Fueling:
+            if (input === "done") {
+              return accept({
+                ...state,
+                primaryState: STATES.QualityCheck,
+                fuelLoad: Math.min(100, state.fuelLoad + 20)
+              });
+            }
+            break;
+
+          case STATES.QualityCheck:
+            if (input === "ok") {
+              return accept({ ...state, primaryState: STATES.Exit });
+            }
+            if (input === "fail") {
+              return accept({ ...state, primaryState: STATES.PitStop }, "Mechanic error - re-enter service");
+            }
+            break;
+
+          case STATES.Exit:
+            if (input === "x") {
+              return accept({ ...state, primaryState: STATES.Racing });
+            }
+            break;
+
+          case STATES.SafetyCar:
+            if (input === "p") {
+              return accept({ ...state, primaryState: STATES.PitEntry, lastPitCostMs: -15000 }, "Safety car pit window: cost reduced by 15s");
+            }
+            if (input === "resume") {
+              return accept({ ...state, primaryState: STATES.Racing, safetyCar: false });
+            }
+            break;
+
+          default:
+            break;
+        }
+
+        return reject(`Invalid transition from ${primaryState} with input ${input}`);
+      }
+
+      function getOutputs(state) {
+        const tire = TIRE_DATA[state.tireCompound];
+        const lapsToCliff = Math.max(0, Math.ceil((tire.cliffAt - state.tireWear) / tire.wearPerLap));
+        const pitOpen = state.currentLap >= 5 && state.primaryState === STATES.Racing && state.primaryState !== STATES.Finished;
+        const recommendedStopLap = Math.min(state.totalLaps, state.currentLap + Math.max(1, lapsToCliff));
+
+        return {
+          primaryState: state.primaryState,
+          tireCompound: state.tireCompound,
+          tireWear: state.tireWear,
+          lapsOnTire: state.lapsOnTire,
+          currentLap: state.currentLap,
+          totalLaps: state.totalLaps,
+          lapDelta: state.lapDelta,
+          fuelLoad: state.fuelLoad,
+          compoundsUsed: new Set(state.compoundsUsed),
+          trackCondition: state.trackCondition,
+          warnings: [...(state.warnings || [])],
+          pitWindowOpen: pitOpen,
+          recommendedStopLap
+        };
+      }
+
+      return {
+        transition,
+        getOutputs,
+        initialState,
+        cloneState,
+        calculateLapDelta,
+        TRANSITION_ROWS,
+        STATES,
+        TIRE_COMPOUNDS,
+        TIRE_DATA
+      };
+    })();
+
+    window.F1DFAEngine = F1DFAEngine;
+
+    const trackCanvas = document.getElementById("trackCanvas");
+    const trackCtx = trackCanvas.getContext("2d");
+    const dfaCanvas = document.getElementById("dfaCanvas");
+    const dfaCtx = dfaCanvas.getContext("2d");
+    const dfaPanel = document.getElementById("dfaPanel");
+    const dfaZoomToggle = document.getElementById("dfaZoomToggle");
+    const wearCanvas = document.getElementById("wearCanvas");
+    const wearCtx = wearCanvas.getContext("2d");
+    const metricsEl = document.getElementById("metrics");
+    const logEl = document.getElementById("transitionLog");
+    const stintChartEl = document.getElementById("stintChart");
+    const timelineEl = document.getElementById("lapTimeline");
+    const timelineLabelsEl = document.getElementById("timelineLabels");
+    const weatherForecastEl = document.getElementById("weatherForecast");
+    const strategyScoreEl = document.getElementById("strategyScore");
+    const advisorEl = document.getElementById("advisor");
+    const alertsEl = document.getElementById("alerts");
+    const lapTickerEl = document.getElementById("lapTicker");
+    const formalToggle = document.getElementById("formalToggle");
+    const formalSection = document.getElementById("formalSection");
+    const transitionTableEl = document.getElementById("transitionTable");
+
+    const compoundColors = Object.fromEntries(
+      F1DFAEngine.TIRE_COMPOUNDS.map((compound) => [compound, F1DFAEngine.TIRE_DATA[compound].color])
+    );
+
+    let race = F1DFAEngine.initialState();
+    let trackProgress = 0.02;
+    let previousProgress = trackProgress;
+    let pitEntryProgress = 0;
+    let pitExitProgress = 0;
+    let trail = [];
+    let mechanicPulse = 0;
+    let highlightedTransition = null;
+    let logs = [];
+    let stints = [{ compound: "Soft", startLap: 0, endLap: null }];
+    let wearHistory = [{ lap: 0, wear: 0, compound: "Soft" }];
+    let timelineEvents = [{ lap: 0, type: "start", label: "Start", color: "#ffffff" }];
+    let playerRaceTimeMs = 0;
+    let rivalRaceTimeMs = 0;
+    let pitStopCount = 0;
+    let rivalProgress = 0.28;
+    let rivalLap = 0;
+    let autoWeather = true;
+
+    const weatherPlan = [
+      { from: 1, to: 18, condition: "dry", label: "Dry opening stint", color: "#444444" },
+      { from: 19, to: 31, condition: "damp", label: "Damp crossover", color: "#1e7a40" },
+      { from: 32, to: 58, condition: "wet", label: "Wet finish", color: "#0067ff" }
+    ];
+
+    const trackPoints = [
+      { x: 150, y: 300 },
+      { x: 760, y: 300 },
+      { x: 820, y: 235 },
+      { x: 760, y: 90 },
+      { x: 150, y: 90 },
+      { x: 70, y: 150 },
+      { x: 150, y: 300 }
+    ];
+
+    const pitEntry = { x: 300, y: 300 };
+    const pitBox = { x: 450, y: 328 };
+    const pitExit = { x: 650, y: 300 };
+    const finishLine = { x: 170, y: 276 };
+
+    const compactDfaNodes = {
+      Racing: { x: 72, y: 80 },
+      PitEntry: { x: 180, y: 80 },
+      PitStop: { x: 286, y: 80 },
+      TireChange: { x: 404, y: 80 },
+      Fueling: { x: 520, y: 80 },
+      QualityCheck: { x: 648, y: 80 },
+      Exit: { x: 772, y: 80 },
+      Finished: { x: 130, y: 165 },
+      SafetyCar: { x: 330, y: 165 },
+      Retired: { x: 520, y: 165 }
+    };
+
+    const dfaEdges = [
+      { from: "Racing", to: "PitEntry", label: "p", expandedCp: { x: 235, y: 96 } },
+      { from: "Racing", to: "SafetyCar", label: "sc", expandedCp: { x: 290, y: 430 } },
+      { from: "Racing", to: "Racing", label: "lap" },
+      { from: "Racing", to: "Finished", label: "f", expandedCp: { x: 95, y: 390 } },
+      { from: "Racing", to: "Retired", label: "r", expandedCp: { x: 505, y: 610 } },
+      { from: "PitEntry", to: "PitStop", label: "e", expandedCp: { x: 445, y: 96 } },
+      { from: "PitStop", to: "TireChange", label: "cs/cm/ch/ci/cw", expandedCp: { x: 655, y: 96 } },
+      { from: "PitStop", to: "Fueling", label: "fu", expandedCp: { x: 760, y: 345 } },
+      { from: "TireChange", to: "QualityCheck", label: "done", expandedCp: { x: 970, y: 72 } },
+      { from: "Fueling", to: "QualityCheck", label: "done", expandedCp: { x: 1075, y: 96 } },
+      { from: "QualityCheck", to: "Exit", label: "ok", expandedCp: { x: 1275, y: 96 } },
+      { from: "QualityCheck", to: "PitStop", label: "fail", expandedCp: { x: 865, y: 25 } },
+      { from: "Exit", to: "Racing", label: "x", expandedCp: { x: 750, y: 30 } },
+      { from: "SafetyCar", to: "PitEntry", label: "p", expandedCp: { x: 380, y: 360 } },
+      { from: "SafetyCar", to: "Racing", label: "resume", expandedCp: { x: 280, y: 590 } }
+    ];
+
+    function pointOnPolyline(points, t) {
+      const segments = [];
+      let total = 0;
+
+      for (let i = 0; i < points.length - 1; i += 1) {
+        const a = points[i];
+        const b = points[i + 1];
+        const length = Math.hypot(b.x - a.x, b.y - a.y);
+        segments.push({ a, b, length });
+        total += length;
+      }
+
+      let distance = ((t % 1) + 1) % 1 * total;
+      for (const segment of segments) {
+        if (distance <= segment.length) {
+          const ratio = distance / segment.length;
+          const x = segment.a.x + (segment.b.x - segment.a.x) * ratio;
+          const y = segment.a.y + (segment.b.y - segment.a.y) * ratio;
+          const angle = Math.atan2(segment.b.y - segment.a.y, segment.b.x - segment.a.x);
+          return { x, y, angle };
+        }
+        distance -= segment.length;
+      }
+
+      return { ...points[0], angle: 0 };
+    }
+
+    function lerpPoint(a, b, t) {
+      return {
+        x: a.x + (b.x - a.x) * t,
+        y: a.y + (b.y - a.y) * t,
+        angle: Math.atan2(b.y - a.y, b.x - a.x)
+      };
+    }
+
+    function getCarPose() {
+      if (["PitStop", "TireChange", "Fueling", "QualityCheck"].includes(race.primaryState)) {
+        return { ...pitBox, angle: 0 };
+      }
+      if (race.primaryState === "PitEntry") {
+        return lerpPoint(pitEntry, pitBox, Math.min(1, pitEntryProgress / 60));
+      }
+      if (race.primaryState === "Exit") {
+        return lerpPoint(pitBox, pitExit, Math.min(1, pitExitProgress / 40));
+      }
+      if (["Finished", "Retired"].includes(race.primaryState)) {
+        return { x: finishLine.x, y: 300, angle: 0 };
+      }
+      return pointOnPolyline(trackPoints, trackProgress);
+    }
+
+    function drawTrack() {
+      trackCtx.clearRect(0, 0, trackCanvas.width, trackCanvas.height);
+      trackCtx.lineCap = "round";
+      trackCtx.lineJoin = "round";
+
+      trackCtx.beginPath();
+      trackCtx.moveTo(150, 300);
+      trackCtx.lineTo(760, 300);
+      trackCtx.bezierCurveTo(850, 300, 850, 90, 760, 90);
+      trackCtx.lineTo(150, 90);
+      trackCtx.bezierCurveTo(35, 90, 45, 300, 150, 300);
+      trackCtx.lineWidth = 40;
+      trackCtx.strokeStyle = "#2d2d2d";
+      trackCtx.stroke();
+
+      trackCtx.save();
+      trackCtx.setLineDash([16, 14]);
+      trackCtx.beginPath();
+      trackCtx.moveTo(150, 300);
+      trackCtx.lineTo(760, 300);
+      trackCtx.bezierCurveTo(850, 300, 850, 90, 760, 90);
+      trackCtx.lineTo(150, 90);
+      trackCtx.bezierCurveTo(35, 90, 45, 300, 150, 300);
+      trackCtx.lineWidth = 3;
+      trackCtx.strokeStyle = "#f2f2f2";
+      trackCtx.stroke();
+      trackCtx.restore();
+
+      trackCtx.beginPath();
+      trackCtx.moveTo(300, 328);
+      trackCtx.lineTo(650, 328);
+      trackCtx.lineWidth = 8;
+      trackCtx.strokeStyle = "#686868";
+      trackCtx.stroke();
+
+      trackCtx.save();
+      trackCtx.setLineDash([3, 5]);
+      trackCtx.lineWidth = 2;
+      trackCtx.strokeStyle = "#ffffff";
+      trackCtx.beginPath();
+      trackCtx.moveTo(300, 300);
+      trackCtx.lineTo(300, 328);
+      trackCtx.moveTo(650, 328);
+      trackCtx.lineTo(650, 300);
+      trackCtx.stroke();
+      trackCtx.restore();
+
+      trackCtx.fillStyle = "#e10600";
+      trackCtx.fillRect(420, 312, 60, 30);
+      trackCtx.fillStyle = "#fff";
+      trackCtx.font = "700 12px Arial";
+      trackCtx.textAlign = "center";
+      trackCtx.fillText("Box", 450, 331);
+      trackCtx.fillStyle = "#d0d0d0";
+      trackCtx.font = "700 12px Consolas, monospace";
+      trackCtx.fillText("PIT LANE", 548, 348);
+
+      drawCurbsAndSectors();
+      drawCheckeredFlag(trackCtx, finishLine.x, 276);
+    }
+
+    function drawCurbsAndSectors() {
+      const curbs = [
+        { x: 735, y: 275, w: 70, h: 8, angle: -0.45 },
+        { x: 735, y: 106, w: 70, h: 8, angle: 0.35 },
+        { x: 85, y: 165, w: 70, h: 8, angle: 1.12 },
+        { x: 130, y: 280, w: 70, h: 8, angle: 0.38 }
+      ];
+
+      curbs.forEach((curb) => {
+        trackCtx.save();
+        trackCtx.translate(curb.x, curb.y);
+        trackCtx.rotate(curb.angle);
+        for (let i = 0; i < 7; i += 1) {
+          trackCtx.fillStyle = i % 2 === 0 ? "#e10600" : "#ffffff";
+          trackCtx.fillRect(-curb.w / 2 + i * 10, -curb.h / 2, 10, curb.h);
+        }
+        trackCtx.restore();
+      });
+
+      [
+        { label: "S1", x: 420, y: 282, color: "#00d26a" },
+        { label: "S2", x: 610, y: 112, color: "#ffbf00" },
+        { label: "S3", x: 115, y: 220, color: "#e10600" }
+      ].forEach((sector) => {
+        trackCtx.fillStyle = sector.color;
+        trackCtx.font = "900 12px Consolas, monospace";
+        trackCtx.textAlign = "center";
+        trackCtx.fillText(sector.label, sector.x, sector.y);
+      });
+    }
+
+    function drawCheckeredFlag(ctx, x, y) {
+      const size = 7;
+      for (let row = 0; row < 4; row += 1) {
+        for (let col = 0; col < 4; col += 1) {
+          ctx.fillStyle = (row + col) % 2 === 0 ? "#fff" : "#000";
+          ctx.fillRect(x + col * size, y + row * size, size, size);
+        }
+      }
+    }
+
+    function drawMechanics() {
+      if (!["PitStop", "TireChange", "Fueling"].includes(race.primaryState)) {
+        return;
+      }
+
+      const offsets = [
+        { x: -22, y: -16 },
+        { x: 22, y: -16 },
+        { x: -22, y: 16 },
+        { x: 22, y: 16 }
+      ];
+      const radius = 4 + Math.sin(mechanicPulse) * 2;
+      trackCtx.fillStyle = "#ffd700";
+      offsets.forEach((offset) => {
+        trackCtx.beginPath();
+        trackCtx.arc(pitBox.x + offset.x, pitBox.y + offset.y, radius, 0, Math.PI * 2);
+        trackCtx.fill();
+      });
+    }
+
+    function drawCar() {
+      const pose = getCarPose();
+      trail.push({ x: pose.x, y: pose.y });
+      trail = trail.slice(-5);
+
+      trail.forEach((point, index) => {
+        trackCtx.fillStyle = `rgba(225, 6, 0, ${(index + 1) / 16})`;
+        trackCtx.beginPath();
+        trackCtx.arc(point.x, point.y, 4, 0, Math.PI * 2);
+        trackCtx.fill();
+      });
+
+      trackCtx.save();
+      trackCtx.translate(pose.x, pose.y);
+      trackCtx.rotate(pose.angle);
+      drawF1CarShape(trackCtx, compoundColors[race.tireCompound], race.tireCompound === "Hard" ? "#111" : "#ffffff", false);
+      trackCtx.restore();
+
+      if (race.primaryState === "SafetyCar") {
+        trackCtx.fillStyle = "#ffd700";
+        trackCtx.font = "900 14px Consolas, monospace";
+        trackCtx.textAlign = "center";
+        trackCtx.fillText("SC", pose.x, pose.y - 20);
+      }
+    }
+
+    function drawF1CarShape(ctx, fill, stroke, ghost) {
+      ctx.globalAlpha = ghost ? 0.55 : 1;
+      ctx.fillStyle = fill;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = ghost ? 1 : 2;
+
+      ctx.beginPath();
+      ctx.moveTo(17, 0);
+      ctx.lineTo(8, -7);
+      ctx.lineTo(-11, -6);
+      ctx.lineTo(-17, -3);
+      ctx.lineTo(-17, 3);
+      ctx.lineTo(-11, 6);
+      ctx.lineTo(8, 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "rgba(0,0,0,0.65)";
+      ctx.fillRect(2, -3, 7, 6);
+      ctx.fillStyle = ghost ? "#cccccc" : "#111111";
+      ctx.fillRect(-11, -9, 5, 5);
+      ctx.fillRect(-11, 4, 5, 5);
+      ctx.fillRect(9, -9, 5, 5);
+      ctx.fillRect(9, 4, 5, 5);
+      ctx.globalAlpha = 1;
+    }
+
+    function drawRivalCar() {
+      const pose = pointOnPolyline(trackPoints, rivalProgress);
+      trackCtx.save();
+      trackCtx.translate(pose.x, pose.y);
+      trackCtx.rotate(pose.angle);
+      drawF1CarShape(trackCtx, "#9b9b9b", "#ffffff", true);
+      trackCtx.restore();
+      trackCtx.fillStyle = "#cfcfcf";
+      trackCtx.font = "800 10px Consolas, monospace";
+      trackCtx.textAlign = "center";
+      trackCtx.fillText("RIVAL", pose.x, pose.y - 18);
+    }
+
+    function roundedRect(ctx, x, y, width, height, radius) {
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.lineTo(x + width - radius, y);
+      ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+      ctx.lineTo(x + width, y + height - radius);
+      ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+      ctx.lineTo(x + radius, y + height);
+      ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+      ctx.lineTo(x, y + radius);
+      ctx.quadraticCurveTo(x, y, x + radius, y);
+      ctx.closePath();
+    }
+
+    function drawTrackPanel() {
+      drawTrack();
+      drawRivalCar();
+      drawMechanics();
+      drawCar();
+    }
+
+    function getDfaLayout() {
+      const expanded = dfaCanvas.width > 1000;
+
+      if (!expanded) {
+        return {
+          expanded,
+          nodes: compactDfaNodes,
+          radius: 28,
+          innerRadius: 22,
+          labelFont: "10px Consolas, monospace",
+          nodeFont: "10px Arial",
+          smallNodeFont: "8px Arial",
+          selfLoopRadius: 18,
+          tireBox: { x: 710, y: 10, width: 170, height: 44, dot: 14, barWidth: 110 },
+          titleFont: "10px Consolas, monospace"
+        };
+      }
+
+      return {
+        expanded,
+        nodes: {
+          Racing: { x: 130, y: 210 },
+          PitEntry: { x: 340, y: 210 },
+          PitStop: { x: 550, y: 210 },
+          TireChange: { x: 760, y: 210 },
+          Fueling: { x: 970, y: 210 },
+          QualityCheck: { x: 1180, y: 210 },
+          Exit: { x: 1370, y: 210 },
+          Finished: { x: 210, y: 500 },
+          SafetyCar: { x: 500, y: 500 },
+          Retired: { x: 900, y: 500 }
+        },
+        radius: 50,
+        innerRadius: 40,
+        labelFont: "18px Consolas, monospace",
+        nodeFont: "17px Arial",
+        smallNodeFont: "14px Arial",
+        selfLoopRadius: 40,
+        tireBox: { x: 1180, y: 35, width: 285, height: 92, dot: 28, barWidth: 182 },
+        titleFont: "18px Consolas, monospace"
+      };
+    }
+
+    function quadraticPoint(a, cp, b, t) {
+      const inv = 1 - t;
+      return {
+        x: inv * inv * a.x + 2 * inv * t * cp.x + t * t * b.x,
+        y: inv * inv * a.y + 2 * inv * t * cp.y + t * t * b.y
+      };
+    }
+
+    function drawArrow(ctx, edge, layout, active) {
+      const { from, to, label } = edge;
+      const a = layout.nodes[from];
+      const b = layout.nodes[to];
+      const isSelf = from === to;
+      const backward = !isSelf && b.x < a.x;
+      const compactCp = {
+        x: (a.x + b.x) / 2,
+        y: backward ? Math.min(a.y, b.y) - 55 : Math.min(a.y, b.y) - 28
+      };
+      const cp = layout.expanded && edge.expandedCp ? edge.expandedCp : compactCp;
+      const labelPoint = isSelf ? null : quadraticPoint(a, cp, b, 0.5);
+      const arrowSize = layout.expanded ? 15 : 8;
+      const lineWidth = active ? (layout.expanded ? 5 : 3) : (layout.expanded ? 2.6 : 1.5);
+
+      ctx.strokeStyle = active ? "#e10600" : "#888";
+      ctx.fillStyle = active ? "#e10600" : "#888";
+      ctx.lineWidth = lineWidth;
+
+      if (isSelf) {
+        const loopRadius = layout.selfLoopRadius;
+        ctx.beginPath();
+        ctx.arc(a.x, a.y - layout.radius - loopRadius * 0.4, loopRadius, Math.PI * 0.2, Math.PI * 1.8);
+        ctx.stroke();
+        drawDfaLabel(ctx, label, a.x, a.y - layout.radius - loopRadius * 1.55, active, layout);
+        return;
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.quadraticCurveTo(cp.x, cp.y, b.x, b.y);
+      ctx.stroke();
+
+      const nearEnd = quadraticPoint(a, cp, b, 0.94);
+      const angle = Math.atan2(b.y - nearEnd.y, b.x - nearEnd.x);
+      const tipX = b.x - Math.cos(angle) * layout.radius;
+      const tipY = b.y - Math.sin(angle) * layout.radius;
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(tipX - arrowSize * Math.cos(angle - Math.PI / 6), tipY - arrowSize * Math.sin(angle - Math.PI / 6));
+      ctx.lineTo(tipX - arrowSize * Math.cos(angle + Math.PI / 6), tipY - arrowSize * Math.sin(angle + Math.PI / 6));
+      ctx.closePath();
+      ctx.fill();
+
+      drawDfaLabel(ctx, label, labelPoint.x, labelPoint.y - (layout.expanded ? 14 : 5), active, layout);
+    }
+
+    function drawDfaLabel(ctx, text, x, y, active, layout) {
+      ctx.save();
+      ctx.font = layout.labelFont;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const paddingX = layout.expanded ? 9 : 4;
+      const labelHeight = layout.expanded ? 28 : 16;
+      const metrics = ctx.measureText(text);
+      ctx.fillStyle = active ? "rgba(225, 6, 0, 0.92)" : "rgba(6, 6, 6, 0.82)";
+      ctx.fillRect(x - metrics.width / 2 - paddingX, y - labelHeight / 2, metrics.width + paddingX * 2, labelHeight);
+      ctx.strokeStyle = active ? "#ffffff" : "rgba(255, 255, 255, 0.18)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x - metrics.width / 2 - paddingX, y - labelHeight / 2, metrics.width + paddingX * 2, labelHeight);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(text, x, y);
+      ctx.restore();
+    }
+
+    function drawDfaPanel() {
+      dfaCtx.clearRect(0, 0, dfaCanvas.width, dfaCanvas.height);
+      const layout = getDfaLayout();
+      dfaCtx.font = layout.labelFont;
+      dfaCtx.textBaseline = "middle";
+
+      if (layout.expanded) {
+        dfaCtx.fillStyle = "#0b0b0b";
+        dfaCtx.fillRect(0, 0, dfaCanvas.width, dfaCanvas.height);
+        dfaCtx.fillStyle = "#e10600";
+        dfaCtx.font = "700 22px Arial";
+        dfaCtx.textAlign = "left";
+        dfaCtx.fillText("Extended DFA Transition Graph", 42, 40);
+        dfaCtx.fillStyle = "#888";
+        dfaCtx.font = layout.titleFont;
+        dfaCtx.fillText("Primary state row", 42, 88);
+        dfaCtx.fillText("Accept / safety / trap states", 42, 390);
+        dfaCtx.strokeStyle = "rgba(255,255,255,0.08)";
+        dfaCtx.beginPath();
+        dfaCtx.moveTo(42, 360);
+        dfaCtx.lineTo(dfaCanvas.width - 42, 360);
+        dfaCtx.stroke();
+      }
+
+      dfaEdges.forEach((edge) => {
+        const { from, to } = edge;
+        const active = highlightedTransition && highlightedTransition.from === from && highlightedTransition.to === to;
+        drawArrow(dfaCtx, edge, layout, active);
+      });
+
+      Object.entries(layout.nodes).forEach(([name, point]) => {
+        const active = name === race.primaryState;
+        const retired = name === "Retired";
+        const finished = name === "Finished";
+
+        dfaCtx.beginPath();
+        dfaCtx.arc(point.x, point.y, layout.radius, 0, Math.PI * 2);
+        dfaCtx.fillStyle = active ? "#e10600" : "#1e1e1e";
+        dfaCtx.fill();
+        dfaCtx.lineWidth = active ? 5 : retired ? 4 : 3;
+        dfaCtx.strokeStyle = retired ? "#e10600" : finished ? "#00d26a" : "#fff";
+        dfaCtx.stroke();
+
+        if (finished) {
+          dfaCtx.beginPath();
+          dfaCtx.arc(point.x, point.y, layout.innerRadius, 0, Math.PI * 2);
+          dfaCtx.strokeStyle = "#00d26a";
+          dfaCtx.stroke();
+        }
+
+        dfaCtx.fillStyle = "#fff";
+        dfaCtx.font = name.length > 9 ? layout.smallNodeFont : layout.nodeFont;
+        dfaCtx.textAlign = "center";
+        dfaCtx.fillText(name, point.x, point.y);
+      });
+
+      drawTireStateBox(layout);
+    }
+
+    function drawTireStateBox(layout = getDfaLayout()) {
+      const box = layout.tireBox;
+      dfaCtx.fillStyle = "#101010";
+      dfaCtx.strokeStyle = "#2a2a2a";
+      dfaCtx.lineWidth = 1;
+      dfaCtx.fillRect(box.x, box.y, box.width, box.height);
+      dfaCtx.strokeRect(box.x, box.y, box.width, box.height);
+      const dotX = layout.expanded ? box.x + box.dot + 8 : box.x + 20;
+      const dotY = layout.expanded ? box.y + box.height / 2 - 6 : box.y + 20;
+      const textX = layout.expanded ? box.x + box.dot * 2 + 22 : box.x + 40;
+      const textY = layout.expanded ? box.y + box.height / 2 - 14 : box.y + 15;
+      const barX = textX;
+      const barY = layout.expanded ? box.y + box.height / 2 + 10 : box.y + 26;
+      const barHeight = layout.expanded ? 12 : 6;
+      dfaCtx.beginPath();
+      dfaCtx.arc(dotX, dotY, box.dot, 0, Math.PI * 2);
+      dfaCtx.fillStyle = compoundColors[race.tireCompound];
+      dfaCtx.fill();
+      if (race.tireCompound === "Hard") {
+        dfaCtx.strokeStyle = "#222";
+        dfaCtx.stroke();
+      }
+
+      dfaCtx.fillStyle = "#fff";
+      dfaCtx.font = layout.expanded ? "22px Consolas, monospace" : "11px Consolas, monospace";
+      dfaCtx.textAlign = "left";
+      dfaCtx.fillText(`${race.tireCompound} ${race.tireWear.toFixed(1)}% | ${race.lapsOnTire}L`, textX, textY);
+      dfaCtx.strokeStyle = "#333";
+      dfaCtx.strokeRect(barX, barY, box.barWidth, barHeight);
+      dfaCtx.fillStyle = wearColor(race.tireWear);
+      dfaCtx.fillRect(barX, barY, Math.min(box.barWidth, race.tireWear * (box.barWidth / 100)), barHeight);
+    }
+
+    function wearColor(wear) {
+      if (wear < 60) {
+        return "#00d26a";
+      }
+      if (wear < 85) {
+        return "#ffbf00";
+      }
+      return "#e10600";
+    }
+
+    function executeInput(input, automatic = false) {
+      const before = race;
+      const result = F1DFAEngine.transition(race.primaryState, race.tireCompound, input, race);
+
+      if (!result.valid) {
+        addLog(`INVALID: ${result.reason}`, true);
+        recordTimelineEvent("invalid", "Invalid", "#ff4b4b");
+        updateAll();
+        return;
+      }
+
+      race = result.state;
+      highlightedTransition = { from: before.primaryState, to: race.primaryState };
+      window.setTimeout(() => {
+        highlightedTransition = null;
+        drawDfaPanel();
+      }, 800);
+
+      if (input === "done" && before.primaryState === "TireChange") {
+        const currentStint = stints[stints.length - 1];
+        currentStint.endLap = race.currentLap;
+        stints.push({ compound: race.tireCompound, startLap: race.currentLap, endLap: null });
+        recordTimelineEvent("tire", race.tireCompound, compoundColors[race.tireCompound]);
+      }
+
+      if (input === "lap") {
+        updateRaceTimes();
+        wearHistory.push({ lap: race.lapsOnTire, wear: race.tireWear, compound: race.tireCompound });
+        applyForecastForCurrentLap();
+      }
+
+      if (race.primaryState === "PitEntry") {
+        pitEntryProgress = 0;
+        pitStopCount += 1;
+        playerRaceTimeMs += before.primaryState === "SafetyCar" ? 10000 : 25000;
+        recordTimelineEvent("pit", "Pit", "#e10600");
+      }
+      if (race.primaryState === "Exit") {
+        pitExitProgress = 0;
+      }
+
+      if (input === "sc") {
+        recordTimelineEvent("sc", "SC", "#ffd700");
+      }
+      if (input === "resume") {
+        recordTimelineEvent("green", "Green", "#00d26a");
+      }
+      if (input === "f" || input === "r") {
+        recordTimelineEvent(input, race.primaryState, input === "f" ? "#00d26a" : "#e10600");
+      }
+
+      const warn = result.warning ? ` | ${result.warning}` : "";
+      addLog(`Lap ${race.currentLap}: ${before.primaryState} + ${input} -> ${race.primaryState} | Wear: ${race.tireWear.toFixed(1)}% | Delta: ${formatDelta(race.lapDelta)}${warn}`, false, automatic);
+      updateAll();
+    }
+
+    function addLog(message, invalid = false) {
+      logs.unshift({ message, invalid });
+      logs = logs.slice(0, 8);
+      logEl.innerHTML = logs.map((entry) => `<div class="log-line${entry.invalid ? " invalid" : ""}">${entry.message}</div>`).join("");
+    }
+
+    function updateMetrics() {
+      const outputs = F1DFAEngine.getOutputs(race);
+      lapTickerEl.textContent = `Lap ${outputs.currentLap} / ${outputs.totalLaps}`;
+      const compounds = [...outputs.compoundsUsed].map((compound) => `<span class="pill" style="background:${compoundColors[compound]}; color:${compound === "Hard" || compound === "Medium" ? "#000" : "#fff"}">${compound}</span>`).join("");
+      const pitWindow = outputs.pitWindowOpen ? `Open lap ${race.currentLap}-${outputs.recommendedStopLap}` : "Closed";
+      const gap = playerRaceTimeMs - rivalRaceTimeMs;
+
+      metricsEl.innerHTML = `
+        <div class="metric-card"><div class="label">Lap</div><div class="value">${outputs.currentLap} / ${outputs.totalLaps}</div></div>
+        <div class="metric-card"><div class="label">Tire</div><div class="value">${outputs.tireCompound} ${outputs.tireWear.toFixed(1)}%</div><div class="bar"><div class="bar-fill" style="width:${outputs.tireWear}%; background:${wearColor(outputs.tireWear)}"></div></div></div>
+        <div class="metric-card"><div class="label">Laps on set</div><div class="value">${outputs.lapsOnTire}</div></div>
+        <div class="metric-card"><div class="label">Lap delta</div><div class="value" style="color:${outputs.lapDelta <= 0 ? "#00d26a" : "#e10600"}">${formatDelta(outputs.lapDelta)}</div></div>
+        <div class="metric-card"><div class="label">Fuel</div><div class="value">${outputs.fuelLoad}%</div><div class="bar"><div class="bar-fill" style="width:${outputs.fuelLoad}%; background:#00d26a"></div></div></div>
+        <div class="metric-card"><div class="label">Track condition</div><div class="value"><span class="badge ${outputs.trackCondition}">${outputs.trackCondition}</span></div></div>
+        <div class="metric-card"><div class="label">Compounds used</div><div class="pills">${compounds}</div></div>
+        <div class="metric-card"><div class="label">Pit window</div><div class="value">${pitWindow}</div></div>
+        <div class="metric-card"><div class="label">Rival gap</div><div class="value" style="color:${gap <= 0 ? "#00d26a" : "#e10600"}">${formatGap(gap)}</div></div>
+      `;
+    }
+
+    function formatDelta(delta) {
+      return `${delta >= 0 ? "+" : ""}${Math.round(delta)}ms`;
+    }
+
+    function formatGap(deltaMs) {
+      if (race.currentLap === 0) {
+        return "EVEN";
+      }
+      const seconds = Math.abs(deltaMs / 1000).toFixed(1);
+      return deltaMs <= 0 ? `+${seconds}s ahead` : `-${seconds}s behind`;
+    }
+
+    function recordTimelineEvent(type, label, color) {
+      timelineEvents.push({ lap: race.currentLap, type, label, color });
+      timelineEvents = timelineEvents.slice(-40);
+    }
+
+    function updateRaceTimes() {
+      const baseLapMs = 90000;
+      playerRaceTimeMs += baseLapMs + race.lapDelta;
+
+      const rivalDelta = rivalLap < 16 ? -120 : rivalLap < 38 ? -70 : 70;
+      rivalRaceTimeMs += baseLapMs + rivalDelta;
+      rivalLap += 1;
+      if (rivalLap === 18 || rivalLap === 39) {
+        rivalRaceTimeMs += 24000;
+      }
+    }
+
+    function weatherForLap(lap) {
+      return weatherPlan.find((item) => lap >= item.from && lap <= item.to) || weatherPlan[0];
+    }
+
+    function applyForecastForCurrentLap() {
+      if (!autoWeather) {
+        return;
+      }
+
+      const forecast = weatherForLap(Math.max(1, race.currentLap));
+      if (forecast.condition !== race.trackCondition) {
+        race = { ...race, trackCondition: forecast.condition };
+        recordTimelineEvent("weather", forecast.condition.toUpperCase(), forecast.color);
+        addLog(`Lap ${race.currentLap}: forecast changed track to ${forecast.condition}`);
+      }
+    }
+
+    function canTransition(input) {
+      return F1DFAEngine.transition(race.primaryState, race.tireCompound, input, race).valid;
+    }
+
+    function updateButtons() {
+      document.querySelectorAll("[data-input]").forEach((button) => {
+        button.disabled = !canTransition(button.dataset.input);
+      });
+      document.querySelectorAll("[data-condition]").forEach((button) => {
+        button.classList.toggle("active", button.dataset.condition === race.trackCondition);
+      });
+      document.getElementById("autoWeatherToggle").classList.toggle("active", autoWeather);
+    }
+
+    function updateStintChart() {
+      const total = race.totalLaps;
+      const rendered = stints.map((stint, index) => {
+        const end = stint.endLap ?? race.currentLap;
+        const laps = Math.max(1, end - stint.startLap);
+        const flex = Math.max(4, (laps / total) * 100);
+        return `<div class="stint" style="flex:${flex}; background:${compoundColors[stint.compound]}; color:${stint.compound === "Hard" || stint.compound === "Medium" ? "#000" : "#fff"}">${stint.compound} ${laps}L${index === stints.length - 1 ? "+" : ""}</div>`;
+      }).join("");
+      stintChartEl.innerHTML = rendered;
+    }
+
+    function updateTimeline() {
+      const laps = Array.from({ length: race.totalLaps }, (_, index) => index + 1);
+      timelineEl.innerHTML = laps.map((lap) => {
+        const condition = weatherForLap(lap).condition;
+        const event = [...timelineEvents].reverse().find((item) => item.lap === lap);
+        const current = lap === Math.max(1, race.currentLap);
+        const marker = event ? `<span class="timeline-marker" title="${event.label}" style="background:${event.color}"></span>` : "";
+        return `<div class="timeline-lap ${condition}${current ? " current" : ""}" title="Lap ${lap} - ${condition}">${marker}</div>`;
+      }).join("");
+
+      const recent = timelineEvents.slice(-8).map((event) => (
+        `<span><strong style="color:${event.color}">Lap ${event.lap}</strong> ${event.label}</span>`
+      )).join("");
+      timelineLabelsEl.innerHTML = recent || "<span>No race events yet</span>";
+    }
+
+    function updateWeatherForecast() {
+      const active = weatherForLap(Math.max(1, race.currentLap));
+      weatherForecastEl.innerHTML = `
+        ${weatherPlan.map((item) => `
+          <div class="forecast-card ${item.condition === active.condition ? "active" : ""}">
+            <div class="label">Laps ${item.from}-${item.to}</div>
+            <div class="value">${item.condition.toUpperCase()}</div>
+            <div class="score-note">${item.label}</div>
+            <div class="forecast-strip" style="background:${item.color}"></div>
+          </div>
+        `).join("")}
+        <div class="forecast-card">
+          <div class="label">Forecast mode</div>
+          <div class="value">${autoWeather ? "AUTO" : "MANUAL"}</div>
+          <div class="score-note">${autoWeather ? "Track condition follows the lap forecast." : "Manual track buttons override the forecast."}</div>
+        </div>
+      `;
+    }
+
+    function updateStrategyScore() {
+      const dryCompoundCount = ["Soft", "Medium", "Hard"].filter((compound) => race.compoundsUsed.has(compound)).length;
+      const compoundLegal = race.trackCondition !== "dry" || dryCompoundCount >= 2;
+      const tireRisk = Math.min(100, Math.round(race.tireWear + Math.max(0, race.tireWear - F1DFAEngine.TIRE_DATA[race.tireCompound].cliffAt)));
+      const pitEfficiency = Math.max(0, 100 - pitStopCount * 12 + (race.safetyCar ? 10 : 0));
+      const timeScore = race.currentLap === 0 ? 100 : Math.max(0, Math.min(100, 70 - (playerRaceTimeMs - rivalRaceTimeMs) / 1000));
+      const legalityScore = compoundLegal ? 100 : 35;
+      const score = Math.round((timeScore * 0.35) + ((100 - tireRisk) * 0.25) + (pitEfficiency * 0.2) + (legalityScore * 0.2));
+      const rating = score >= 85 ? "Elite" : score >= 70 ? "Balanced" : score >= 55 ? "Risky" : "Critical";
+      const estimatedTime = playerRaceTimeMs > 0 ? formatRaceTime(playerRaceTimeMs) : "Not started";
+
+      strategyScoreEl.innerHTML = `
+        <div class="score-card"><div class="label">Strategy grade</div><div class="score-value" style="color:${score >= 70 ? "#00d26a" : score >= 55 ? "#ffbf00" : "#e10600"}">${score}/100</div><div class="score-note">${rating} strategy profile</div></div>
+        <div class="score-card"><div class="label">Race time estimate</div><div class="score-value">${estimatedTime}</div><div class="score-note">Includes lap delta and pit loss estimates.</div></div>
+        <div class="score-card"><div class="label">Tire risk</div><div class="score-value" style="color:${tireRisk < 55 ? "#00d26a" : tireRisk < 80 ? "#ffbf00" : "#e10600"}">${tireRisk}%</div><div class="score-note">Wear, cliff, and blister exposure.</div></div>
+        <div class="score-card"><div class="label">Compound rule</div><div class="score-value" style="color:${compoundLegal ? "#00d26a" : "#e10600"}">${compoundLegal ? "LEGAL" : "RISK"}</div><div class="score-note">${dryCompoundCount}/2 dry compounds used.</div></div>
+      `;
+    }
+
+    function formatRaceTime(ms) {
+      const totalSeconds = Math.round(ms / 1000);
+      const minutes = Math.floor(totalSeconds / 60);
+      const seconds = String(totalSeconds % 60).padStart(2, "0");
+      return `${minutes}:${seconds}`;
+    }
+
+    function drawWearChart() {
+      wearCtx.clearRect(0, 0, wearCanvas.width, wearCanvas.height);
+      const pad = 24;
+      const width = wearCanvas.width - pad * 2;
+      const height = wearCanvas.height - pad * 2;
+      const tire = F1DFAEngine.TIRE_DATA[race.tireCompound];
+      const maxX = Math.max(tire.maxSafeLaps, race.lapsOnTire, 10);
+
+      wearCtx.strokeStyle = "#333";
+      wearCtx.strokeRect(pad, pad, width, height);
+
+      [
+        { value: 60, color: "#00d26a", label: "normal" },
+        { value: tire.cliffAt, color: "#ffbf00", label: "cliff" },
+        { value: 95, color: "#e10600", label: "blister" }
+      ].forEach((line) => {
+        const y = pad + height - (line.value / 100) * height;
+        wearCtx.save();
+        wearCtx.setLineDash([5, 5]);
+        wearCtx.strokeStyle = line.color;
+        wearCtx.beginPath();
+        wearCtx.moveTo(pad, y);
+        wearCtx.lineTo(pad + width, y);
+        wearCtx.stroke();
+        wearCtx.restore();
+        wearCtx.fillStyle = line.color;
+        wearCtx.font = "10px Consolas, monospace";
+        wearCtx.fillText(line.label, pad + width + 4, y + 3);
+      });
+
+      const currentHistory = wearHistory.filter((point) => point.compound === race.tireCompound || point.lap <= race.lapsOnTire);
+      wearCtx.strokeStyle = compoundColors[race.tireCompound];
+      wearCtx.lineWidth = 2;
+      wearCtx.beginPath();
+      currentHistory.forEach((point, index) => {
+        const x = pad + (point.lap / maxX) * width;
+        const y = pad + height - (point.wear / 100) * height;
+        if (index === 0) {
+          wearCtx.moveTo(x, y);
+        } else {
+          wearCtx.lineTo(x, y);
+        }
+      });
+      wearCtx.stroke();
+    }
+
+    function updateAdvisor() {
+      const tire = F1DFAEngine.TIRE_DATA[race.tireCompound];
+      const lapsRemaining = race.totalLaps - race.currentLap;
+      const lapsToCliff = Math.max(0, Math.floor((tire.cliffAt - race.tireWear) / tire.wearPerLap));
+      let recommended = "Soft";
+      if (race.trackCondition === "wet") {
+        recommended = "Wet";
+      } else if (race.trackCondition === "damp") {
+        recommended = "Intermediate";
+      } else if (lapsRemaining > 30) {
+        recommended = "Hard";
+      } else if (lapsRemaining >= 15) {
+        recommended = "Medium";
+      }
+
+      const undercut = race.safetyCar && race.tireWear > 40;
+      const overcut = race.tireWear < 30 && lapsRemaining > 20;
+      advisorEl.innerHTML = `
+        <div class="advisor-item"><span>Current stint before cliff</span><strong>${lapsToCliff} laps</strong></div>
+        <div class="advisor-item"><span>Recommended next compound</span><strong>${recommended}</strong></div>
+        <div class="advisor-item"><span>Undercut opportunity</span><strong>${undercut ? "YES" : "NO"}</strong></div>
+        <div class="advisor-item"><span>Overcut possible</span><strong>${overcut ? "YES" : "NO"}</strong></div>
+      `;
+
+      const alerts = [];
+      if (race.tireWear > tire.cliffAt - 10) {
+        alerts.push("Tire cliff imminent - pit within 3 laps");
+      }
+      if (race.tireWear > 92) {
+        alerts.push("Blister risk - pit now");
+      }
+      if (race.currentLap > 40 && race.compoundsUsed.size < 2) {
+        alerts.push("Compound rule violation risk");
+      }
+      if (race.safetyCar) {
+        alerts.push("Safety car window: optimal pit now");
+      }
+      alertsEl.innerHTML = alerts.map((alert) => `<div class="alert">${alert}</div>`).join("");
+    }
+
+    function setTrackCondition(condition) {
+      autoWeather = false;
+      race = { ...race, trackCondition: condition, warnings: [] };
+      if ((race.tireCompound === "Intermediate" || race.tireCompound === "Wet") && condition === "dry") {
+        addLog("INVALID: Wrong compound for dry track", true);
+      }
+      updateAll();
+    }
+
+    function resetRace() {
+      race = F1DFAEngine.initialState();
+      trackProgress = 0.02;
+      previousProgress = trackProgress;
+      pitEntryProgress = 0;
+      pitExitProgress = 0;
+      rivalProgress = 0.28;
+      rivalLap = 0;
+      trail = [];
+      logs = [];
+      stints = [{ compound: "Soft", startLap: 0, endLap: null }];
+      wearHistory = [{ lap: 0, wear: 0, compound: "Soft" }];
+      timelineEvents = [{ lap: 0, type: "start", label: "Start", color: "#ffffff" }];
+      playerRaceTimeMs = 0;
+      rivalRaceTimeMs = 0;
+      pitStopCount = 0;
+      autoWeather = true;
+      logEl.innerHTML = "";
+      highlightedTransition = null;
+      updateAll();
+    }
+
+    function updateAll() {
+      updateMetrics();
+      updateButtons();
+      updateStintChart();
+      updateTimeline();
+      updateWeatherForecast();
+      updateStrategyScore();
+      updateAdvisor();
+      drawWearChart();
+      drawDfaPanel();
+    }
+
+    function animate() {
+      mechanicPulse += 0.12;
+
+      if (race.primaryState === "Racing" || race.primaryState === "SafetyCar") {
+        const speed = race.primaryState === "SafetyCar" ? 3 : Math.max(3, 8 - race.tireWear / 20);
+        previousProgress = trackProgress;
+        trackProgress = (trackProgress + speed / 2500) % 1;
+        if (previousProgress > trackProgress && race.primaryState === "Racing") {
+          executeInput("lap", true);
+        }
+      }
+
+      rivalProgress = (rivalProgress + 6.4 / 2500) % 1;
+
+      if (race.primaryState === "PitEntry") {
+        pitEntryProgress += 1;
+      }
+
+      if (race.primaryState === "Exit") {
+        pitExitProgress += 1;
+      }
+
+      drawTrackPanel();
+      requestAnimationFrame(animate);
+    }
+
+    function renderTransitionTable() {
+      const rows = F1DFAEngine.TRANSITION_ROWS.map(([state, input, next, guard]) => `
+        <tr>
+          <td>${state}</td>
+          <td>${input}</td>
+          <td>${next}</td>
+          <td>${guard}</td>
+        </tr>
+      `).join("");
+      transitionTableEl.innerHTML = `
+        <table>
+          <thead>
+            <tr><th>State</th><th>Input</th><th>Next state</th><th>Guard / output</th></tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
+    }
+
+    document.querySelectorAll("[data-input]").forEach((button) => {
+      button.addEventListener("click", () => executeInput(button.dataset.input));
+    });
+
+    document.querySelectorAll("[data-condition]").forEach((button) => {
+      button.addEventListener("click", () => setTrackCondition(button.dataset.condition));
+    });
+
+    document.getElementById("autoWeatherToggle").addEventListener("click", () => {
+      autoWeather = !autoWeather;
+      applyForecastForCurrentLap();
+      updateAll();
+    });
+
+    document.getElementById("resetRace").addEventListener("click", resetRace);
+
+    function setDfaExpanded(expanded) {
+      dfaPanel.classList.toggle("expanded", expanded);
+      dfaZoomToggle.textContent = expanded ? "Close enlarged diagram" : "Enlarge diagram";
+      dfaZoomToggle.setAttribute("aria-expanded", String(expanded));
+      document.body.style.overflow = expanded ? "hidden" : "";
+      dfaCanvas.width = expanded ? 1500 : 900;
+      dfaCanvas.height = expanded ? 650 : 220;
+      drawDfaPanel();
+    }
+
+    dfaZoomToggle.addEventListener("click", () => {
+      setDfaExpanded(!dfaPanel.classList.contains("expanded"));
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && dfaPanel.classList.contains("expanded")) {
+        setDfaExpanded(false);
+      }
+    });
+
+    formalToggle.addEventListener("click", () => {
+      formalSection.classList.toggle("open");
+      formalToggle.textContent = formalSection.classList.contains("open") ? "Hide formal definition" : "Show formal definition";
+    });
+
+    renderTransitionTable();
+    updateAll();
+    animate();
+  </script>
+</body>
+</html>
